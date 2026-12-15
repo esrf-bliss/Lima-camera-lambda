@@ -118,6 +118,14 @@ class Lambda(Device):
         fget=_humidity_fget,
     )
 
+    _nb_bad_frames_fget, _ = AttrHelper.make_fget_fset("nb_bad_frames", lambda self: self._LambdaCam)
+    nb_bad_frames = attribute(
+        dtype=int,
+        access=AttrWriteType.READ,
+        doc="Number of incomplete or missing frames since the last acquisition start",
+        fget=_nb_bad_frames_fget,
+    )
+
     _energy_threshold_fget, _energy_threshold_fset = AttrHelper.make_fget_fset(
         "energy_threshold", lambda self: self._LambdaCam
     )

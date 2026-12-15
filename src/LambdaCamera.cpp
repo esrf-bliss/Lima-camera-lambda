@@ -75,6 +75,27 @@ void Camera::CameraThread::execCmd(int cmd)
 }
 
 //---------------------------------------------------------------------------------------
+//! Camera::CameraThread::checkFrameStatus()
+//---------------------------------------------------------------------------------------
+void Camera::CameraThread::checkFrameStatus(int frame_nb)
+{
+	DEB_MEMBER_FUNCT();
+	if (m_shFrameErrorCode == FrameStatusCode::FRAME_OK)
+		return;
+
+	// log only the first ones, not to flood the output
+	const int max_warnings = 10;
+	if (++m_cam->m_nb_bad_frames <= max_warnings) {
+		const char* reason = "compression failed";
+		if (m_shFrameErrorCode == FrameStatusCode::FRAME_INCOMPLETE)
+			reason = "incomplete";
+		else if (m_shFrameErrorCode == FrameStatusCode::FRAME_MISSING)
+			reason = "missing";
+		DEB_WARNING() << "Bad frame " << frame_nb << ": " << reason;
+	}
+}
+
+//---------------------------------------------------------------------------------------
 //! Camera::CameraThread::execStartAcq()
 //---------------------------------------------------------------------------------------
 void Camera::CameraThread::execStartAcq()
@@ -117,6 +138,7 @@ void Camera::CameraThread::execStartAcq()
 				if (frame != nullptr) {
 					acq_frame_nb = frame->nr();
 					m_shFrameErrorCode = frame->status();
+					checkFrameStatus(acq_frame_nb);
 					auto ptrch_data = reinterpret_cast<const uint8_t*>(frame->data());
 					nDataLength = frame->size();
 					// process frame data, i.e. copy using memcpy(<dest>, frame_data, frame_size);
@@ -153,6 +175,7 @@ void Camera::CameraThread::execStartAcq()
 								m_cam->m_sframe = (short*) ptrsh_data;
 								void *ptr = buffer_mgr.getFrameBufferPtr(acq_frame_nb);
 								memcpy((short *)ptr, (short *)m_cam->m_sframe, frame_dim.getMemSize()); //we need a nb of BYTES .
+								checkFrameStatus(acq_frame_nb);
 								not_correct_frame = 0;
 							}
 							m_cam->receiver->release(frame);
@@ -163,6 +186,7 @@ void Camera::CameraThread::execStartAcq()
 					if (frame != nullptr) {
 						lambda_frame_nb = frame->nr();
 						m_shFrameErrorCode= frame->status();
+						checkFrameStatus(acq_frame_nb);
 						auto ptrn_data = reinterpret_cast<const uint16_t*>(frame->data());
 						// process frame data
 						
@@ -199,6 +223,9 @@ void Camera::CameraThread::execStartAcq()
   
   // stop acquisition
   m_cam->detector->stopAcquisition();
+
+  if (m_cam->m_nb_bad_frames > 0)
+    DEB_WARNING() << m_cam->m_nb_bad_frames << " bad frame(s) out of " << acq_frame_nb;
   
   setStatus(Ready);
   
@@ -213,7 +240,8 @@ Camera::Camera(std::string& config_path):
 m_thread(*this),
 m_nb_frames(1),
 m_exposure(1.0),
-m_bufferCtrlObj()
+m_bufferCtrlObj(),
+m_nb_bad_frames(0)
 {
 	DEB_CONSTRUCTOR();
 	DEB_TRACE() << "Camera::Camera";
@@ -366,6 +394,7 @@ void Camera::startAcq()
 
 	m_thread.m_force_stop = false;
 	m_acq_frame_nb = 0;
+	m_nb_bad_frames = 0;
 
 	m_thread.sendCmd(CameraThread::StartAcq);
 	m_thread.waitNotStatus(CameraThread::Ready);
@@ -491,6 +520,16 @@ void Camera::setEnergyThreshold(double energy)
 	DEB_TRACE() << "Camera::setEnergyThreshold - " << DEB_VAR1(energy);
 	DEB_PARAM() << DEB_VAR1(energy);
 	detector->setThresholds(std::vector<double>{energy});
+}
+
+//---------------------------------------------------------------------------------------
+//! Camera::getNbBadFrames()
+//---------------------------------------------------------------------------------------
+void Camera::getNbBadFrames(int& nb_bad_frames)
+{
+	DEB_MEMBER_FUNCT();
+	nb_bad_frames = m_nb_bad_frames;
+	DEB_RETURN() << DEB_VAR1(nb_bad_frames);
 }
 
 //---------------------------------------------------------------------------------------

@@ -10,6 +10,7 @@ namespace Lambda
     ~Camera();
       
     int getNbAcquiredFrames();
+    void getNbBadFrames(int& nb_bad_frames /Out/);
 
     void getImageSize(Size& size /Out/);
     void getImageType(ImageType& type /Out/);

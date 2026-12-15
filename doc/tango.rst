@@ -25,6 +25,7 @@ Attribute name		RW	Type			Description
 distorsion_correction   ro      DevBoolean              Return **True**  if the distorsion correction is active
 temperature             ro      DevDouble               The detector temperature in C
 humidity                ro      DevDouble               The detector humitity in %
+nb_bad_frames           ro      DevLong                 Number of incomplete or missing frames since the last start
 energy_threshold	rw	DevDouble		The energy threshold  in KeV
 high_voltage		rw	DevDouble		The high voltage, relevant only for CdTe model
 ======================= ======= ======================= ============================================================

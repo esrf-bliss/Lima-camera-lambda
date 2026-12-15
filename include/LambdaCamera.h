@@ -1,6 +1,7 @@
 #ifndef LAMBDACAMERA_H
 #define LAMBDACAMERA_H
 
+#include <atomic>
 #include "lima/Debug.h"
 #include "Lambda.h"
 #include "lima/Constants.h"
@@ -47,6 +48,7 @@ public:
 
 	Status getStatus();
 	int  getNbAcquiredFrames();
+	void getNbBadFrames(int& nb_bad_frames);
 	
 	void getDetectorModel(std::string& model);
 	void startAcq();
@@ -111,6 +113,7 @@ private:
 	private:
 		void execStartAcq();
 		void execStopAcq();
+		void checkFrameStatus(int frame_nb);
 		Camera* m_cam;
 
 	};
@@ -132,6 +135,8 @@ private:
 	/* main acquisition thread*/
 	CameraThread 	m_thread;
 	int 		m_acq_frame_nb;
+	// incomplete or missing frames since last start
+	std::atomic<int> m_nb_bad_frames;
 	
 };
 }

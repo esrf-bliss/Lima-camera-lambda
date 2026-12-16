@@ -8,13 +8,11 @@ you can also find some useful information about the camera models/prerequisite/i
 Properties
 ----------
 
-This camera device has no property.
-
 =============== =============== =============== ==============================================================
 Property name	Mandatory	Default value	Description
 =============== =============== =============== ==============================================================
-config_path     Yes              None           path the manufacturer configuration file of the detector
-                                                should be something like: /opt/xsp/config
+config_path     Yes              None           full path of the detector configuration file, it also sets the
+                                                bit depth, e.g. /opt/xsp/config/system-12bit.yml
 =============== =============== =============== ==============================================================
 
 Attributes
@@ -22,7 +20,7 @@ Attributes
 ======================= ======= ======================= ============================================================
 Attribute name		RW	Type			Description
 ======================= ======= ======================= ============================================================
-distorsion_correction   ro      DevBoolean              Return **True**  if the distorsion correction is active
+distortion_correction   ro      DevBoolean              Return **True**  if the distortion correction is active
 temperature             ro      DevDouble               The detector temperature in C
 humidity                ro      DevDouble               The detector humitity in %
 nb_bad_frames           ro      DevLong                 Number of incomplete or missing frames since the last start
@@ -30,7 +28,7 @@ energy_threshold	rw	DevDouble		The energy threshold  in KeV
 high_voltage		rw	DevDouble		The high voltage, relevant only for CdTe model
 ======================= ======= ======================= ============================================================
 
-Distorsion_correction, temperature and humidity are only relevant with detector equiped with the latest harwdare 
+Distortion_correction, temperature and humidity are only relevant with detector equiped with the latest harwdare 
 and firmware, since mid of 2020.
 
 Commands

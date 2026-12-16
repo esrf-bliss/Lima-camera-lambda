@@ -93,7 +93,7 @@ private:
 	public:
 		enum
 		{ // Status
-			Ready = MaxThreadStatus, Exposure, Readout, Latency,
+			Ready = MaxThreadStatus, Exposure, Readout, Latency, Fault,
 		};
 
 		enum
@@ -114,6 +114,7 @@ private:
 		void execStartAcq();
 		void execStopAcq();
 		void checkFrameStatus(int frame_nb);
+		bool isAcqStalled(double idle_time);
 		Camera* m_cam;
 
 	};

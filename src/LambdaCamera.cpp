@@ -96,6 +96,23 @@ void Camera::CameraThread::checkFrameStatus(int frame_nb)
 }
 
 //---------------------------------------------------------------------------------------
+//! Camera::CameraThread::isAcqStalled()
+//  idle_time: seconds since the last frame, with an empty SDK queue
+//---------------------------------------------------------------------------------------
+bool Camera::CameraThread::isAcqStalled(double idle_time)
+{
+	// SDK has received all the frames, let it decode the last ones
+	const double decode_timeout = 2.0;
+	if (!m_cam->detector->isBusy())
+		return idle_time > decode_timeout;
+
+	// with external trigger the next frame can come at any time
+	const double frame_timeout = 5.0;
+	return m_cam->m_trigger_mode == IntTrig
+		&& idle_time > m_cam->m_exposure + frame_timeout;
+}
+
+//---------------------------------------------------------------------------------------
 //! Camera::CameraThread::execStartAcq()
 //---------------------------------------------------------------------------------------
 void Camera::CameraThread::execStartAcq()
@@ -119,6 +136,9 @@ void Camera::CameraThread::execStartAcq()
   m_cam->m_acq_frame_nb = 0;
   acq_frame_nb = 0;
 
+  bool stalled = false;
+  Timestamp last_frame_time = Timestamp::now();
+
   bool continueAcq = true;
   while(continueAcq && (!m_cam->m_nb_frames || m_cam->m_acq_frame_nb < m_cam->m_nb_frames)){
 		if(m_cam->receiver->framesQueued()>0){
@@ -132,6 +152,7 @@ void Camera::CameraThread::execStartAcq()
 			int m_nDataType;
 			int lambda_frame_nb;
 			ImageType image_type;
+			bool got_frame = false;
 			
 			if(m_cam->m_bBuildInCompressor){
 				frame =  m_cam->receiver->frame(1500);
@@ -143,6 +164,7 @@ void Camera::CameraThread::execStartAcq()
 					nDataLength = frame->size();
 					// process frame data, i.e. copy using memcpy(<dest>, frame_data, frame_size);
 					m_cam->receiver->release(frame);
+					got_frame = true;
 				}
 			} else {  //decoded image,without pre-compression
 				m_nSizeX = m_cam->receiver->frameWidth();
@@ -158,28 +180,26 @@ void Camera::CameraThread::execStartAcq()
 				FrameDim frame_dim( m_nSizeX, m_nSizeY, image_type);
 				
 				if(m_nDataType == 1){ // short
-					int not_correct_frame = 1;
-					while(not_correct_frame){
-						frame =  m_cam->receiver->frame(1500);
-						if (frame != nullptr) {
-							lambda_frame_nb = frame->nr();
-							m_shFrameErrorCode= frame->status();
-							auto ptrsh_data = reinterpret_cast<const uint16_t*>(frame->data());
-							// process frame data
-							
-							DEB_TRACE() << "Prepare the Frame ptr - " << DEB_VAR1(acq_frame_nb);
-							setStatus(Readout);
-							
-							if(lambda_frame_nb == acq_frame_nb + 1){
-								DEB_TRACE() << "copy data into the Frame ptr - " << DEB_VAR1(m_nSizeX*m_nSizeY);
-								m_cam->m_sframe = (short*) ptrsh_data;
-								void *ptr = buffer_mgr.getFrameBufferPtr(acq_frame_nb);
-								memcpy((short *)ptr, (short *)m_cam->m_sframe, frame_dim.getMemSize()); //we need a nb of BYTES .
-								checkFrameStatus(acq_frame_nb);
-								not_correct_frame = 0;
-							}
-							m_cam->receiver->release(frame);
-						}		
+					frame =  m_cam->receiver->frame(1500);
+					if (frame != nullptr) {
+						lambda_frame_nb = frame->nr();
+						m_shFrameErrorCode= frame->status();
+						auto ptrsh_data = reinterpret_cast<const uint16_t*>(frame->data());
+						// process frame data
+
+						DEB_TRACE() << "Prepare the Frame ptr - " << DEB_VAR1(acq_frame_nb);
+						setStatus(Readout);
+
+						// skip unexpected frames
+						if(lambda_frame_nb == acq_frame_nb + 1){
+							DEB_TRACE() << "copy data into the Frame ptr - " << DEB_VAR1(m_nSizeX*m_nSizeY);
+							m_cam->m_sframe = (short*) ptrsh_data;
+							void *ptr = buffer_mgr.getFrameBufferPtr(acq_frame_nb);
+							memcpy((short *)ptr, (short *)m_cam->m_sframe, frame_dim.getMemSize()); //we need a nb of BYTES .
+							checkFrameStatus(acq_frame_nb);
+							got_frame = true;
+						}
+						m_cam->receiver->release(frame);
 					}
 				} else if(m_nDataType == 2){ // int
 					frame =  m_cam->receiver->frame(1500);
@@ -197,20 +217,29 @@ void Camera::CameraThread::execStartAcq()
 						void *ptr = buffer_mgr.getFrameBufferPtr(acq_frame_nb);
 						memcpy((int *)ptr, (int *)m_cam->m_frame, frame_dim.getMemSize()); //we need a nb of BYTES .
 						m_cam->receiver->release(frame);
+						got_frame = true;
 					}
 				}
 
 			}
-			buffer_mgr.setStartTimestamp(Timestamp::now());
-			
-			DEB_TRACE() << "Declare a new Frame Ready.";
-			HwFrameInfoType frame_info;
-			frame_info.acq_frame_nb = m_cam->m_acq_frame_nb;
-			buffer_mgr.newFrameReady(frame_info);
-			
-			acq_frame_nb++;
-			m_cam->m_acq_frame_nb = acq_frame_nb;
-			
+			if (got_frame) {
+				buffer_mgr.setStartTimestamp(Timestamp::now());
+
+				DEB_TRACE() << "Declare a new Frame Ready.";
+				HwFrameInfoType frame_info;
+				frame_info.acq_frame_nb = m_cam->m_acq_frame_nb;
+				buffer_mgr.newFrameReady(frame_info);
+
+				acq_frame_nb++;
+				m_cam->m_acq_frame_nb = acq_frame_nb;
+				last_frame_time = Timestamp::now();
+			}
+		} else if (nb_frames > 0 && isAcqStalled(Timestamp::now() - last_frame_time)) {
+			stalled = true;
+			break;
+		} else {
+			// do not use a full core while waiting
+			usleep(100);
 		}
 
 		if(m_force_stop){
@@ -227,7 +256,13 @@ void Camera::CameraThread::execStartAcq()
   if (m_cam->m_nb_bad_frames > 0)
     DEB_WARNING() << m_cam->m_nb_bad_frames << " bad frame(s) out of " << acq_frame_nb;
   
-  setStatus(Ready);
+  if (stalled) {
+    DEB_ERROR() << "Acquisition stopped, frames lost: received "
+		<< acq_frame_nb << " out of " << nb_frames;
+    setStatus(Fault);
+  } else {
+    setStatus(Ready);
+  }
   
   DEB_TRACE() << "CameraThread::execStartAcq - END";
 }
@@ -241,7 +276,8 @@ m_thread(*this),
 m_nb_frames(1),
 m_exposure(1.0),
 m_bufferCtrlObj(),
-m_nb_bad_frames(0)
+m_nb_bad_frames(0),
+m_trigger_mode(IntTrig)
 {
 	DEB_CONSTRUCTOR();
 	DEB_TRACE() << "Camera::Camera";
@@ -308,6 +344,8 @@ Camera::Status Camera::getStatus()
 		  status = Camera::Readout; break;
 		case CameraThread::Latency:
 		  status = Camera::Latency; break;
+		case CameraThread::Fault:
+		  status = Camera::Fault; break;
 		default:
 		  throw LIMA_HW_EXC(Error, "Invalid thread status");
 	}
@@ -376,6 +414,10 @@ void Camera::prepareAcq()
 	int m_nSizeY;
 	int m_nDepth;
 	
+	// recover from a failed acquisition
+	if (m_thread.getStatus() == CameraThread::Fault)
+		stopAcq();
+
 	//m_objDetSys->GetImageFormat(m_nSizeX,m_nSizeY,m_nDepth);
 
 	m_nSizeX = receiver->frameWidth();
